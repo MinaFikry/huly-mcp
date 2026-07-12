@@ -1,0 +1,51 @@
+{
+  "name": "@YOUR_NPM_USERNAME/huly-mcp",
+  "version": "2.0.0",
+  "description": "Self-hosted MCP server for Huly — developer/tester/PM toolkit for cards, comments, attachments, and rich search.",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "huly-mcp": "server.js"
+  },
+  "files": [
+    "server.js",
+    "get-token.js",
+    ".env.example",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "token": "node get-token.js"
+  },
+  "keywords": [
+    "mcp",
+    "huly",
+    "tracker",
+    "claude",
+    "codex"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YOUR_GITHUB_USERNAME/huly-mcp.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@hcengineering/api-client": "0.7.423",
+    "@hcengineering/attachment": "0.7.423",
+    "@hcengineering/chunter": "0.7.423",
+    "@hcengineering/contact": "0.7.423",
+    "@hcengineering/core": "0.7.423",
+    "@hcengineering/rank": "0.7.423",
+    "@hcengineering/tags": "0.7.423",
+    "@hcengineering/tracker": "0.7.423",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "zod": "4.4.3"
+  }
+}
