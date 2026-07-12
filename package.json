@@ -1,6 +1,6 @@
 {
   "name": "@mina_ibrahem/huly-mcp",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Self-hosted MCP server for Huly — developer/tester/PM toolkit for cards, comments, attachments, and rich search.",
   "type": "module",
   "main": "server.js",
@@ -31,8 +31,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/YOUR_GITHUB_USERNAME/huly-mcp.git"
+    "url": "git+https://github.com/MinaFikry/huly-mcp.git"
   },
+  "bugs": {
+    "url": "https://github.com/MinaFikry/huly-mcp/issues"
+  },
+  "homepage": "https://github.com/MinaFikry/huly-mcp#readme",
   "publishConfig": {
     "access": "public"
   },
