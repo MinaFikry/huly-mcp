@@ -358,12 +358,28 @@ server.tool(
     const descriptionRef = a.description
       ? await client.uploadMarkup(tracker.class.Issue, issueId, 'description', a.description, 'markdown')
       : null
+
+    const attachedTo = parentIssue ? parentIssue._id : proj._id
+    const attachedToClass = parentIssue ? tracker.class.Issue : tracker.class.Project
+    const collection = parentIssue ? 'subIssues' : 'issues'
+    const parents = parentIssue
+      ? [
+          ...(parentIssue.parents || []),
+          {
+            parentId: parentIssue._id,
+            parentTitle: parentIssue.title,
+            space: proj._id,
+            identifier: parentIssue.identifier,
+          }
+        ]
+      : []
+
     await client.addCollection(
       tracker.class.Issue,
       proj._id,
-      parentIssue?._id ?? tracker.ids.NoParent,
-      tracker.class.Issue,
-      'subIssues',
+      attachedTo,
+      attachedToClass,
+      collection,
       {
         title: a.title,
         description: descriptionRef,
@@ -375,14 +391,12 @@ server.tool(
         priority: PRIORITY[a.priority],
         rank: makeRank(lastOne?.rank, undefined),
         status: statusRef,
+        kind: tracker.taskTypes.Issue,
         doneState: null,
         dueDate: a.dueDate ? new Date(a.dueDate).getTime() : null,
-        attachedTo: parentIssue?._id ?? tracker.ids.NoParent,
         comments: 0,
         subIssues: 0,
-        parents: parentIssue
-          ? [{ parentId: parentIssue._id, parentTitle: parentIssue.title, space: proj._id, identifier: parentIssue.identifier }]
-          : [],
+        parents,
         reportedTime: 0,
         remainingTime: 0,
         estimation: 0,
