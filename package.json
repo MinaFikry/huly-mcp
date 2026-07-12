@@ -1,5 +1,5 @@
 {
-  "name": "@YOUR_NPM_USERNAME/huly-mcp",
+  "name": "@minafikry/huly-mcp",
   "version": "2.0.0",
   "description": "Self-hosted MCP server for Huly — developer/tester/PM toolkit for cards, comments, attachments, and rich search.",
   "type": "module",
