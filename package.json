@@ -1,6 +1,6 @@
 {
   "name": "@mina_ibrahem/huly-mcp",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Self-hosted MCP server for Huly — developer/tester/PM toolkit for cards, comments, attachments, and rich search.",
   "type": "module",
   "main": "server.js",
