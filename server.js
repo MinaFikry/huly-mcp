@@ -23,6 +23,8 @@ const tags = require('@hcengineering/tags').default
 const core = require('@hcengineering/core').default
 const { SortingOrder, generateId } = require('@hcengineering/core')
 const { makeRank } = require('@hcengineering/rank')
+const { markdownToMarkup, markupToMarkdown } = require('@hcengineering/text-markdown')
+const { jsonToMarkup, markupToJSON } = require('@hcengineering/text')
 
 const HULY_URL = process.env.HULY_URL
 const WORKSPACE = process.env.HULY_WORKSPACE
@@ -528,12 +530,10 @@ server.tool(
     const proj = await getProject(project)
     const issue = await getIssue(proj, identifier)
     const commentId = generateId()
-    const markupRef = await client.uploadMarkup(
-      chunter.class.ChatMessage, commentId, 'message', message, 'markdown'
-    )
+    const markup = jsonToMarkup(markdownToMarkup(message))
     await client.addCollection(
       chunter.class.ChatMessage, proj._id, issue._id, tracker.class.Issue, 'comments',
-      { message: markupRef, attachments: 0 },
+      { message: markup, attachments: 0 },
       commentId
     )
     return ok({ identifier, commentId })
@@ -556,8 +556,13 @@ server.tool(
     for (const m of msgs) {
       let text = m.message
       try {
-        text = await client.fetchMarkup(chunter.class.ChatMessage, m._id, 'message', m.message, 'markdown')
-      } catch { /* legacy inline markup — return raw */ }
+        text = markupToMarkdown(markupToJSON(m.message))
+      } catch {
+        // legacy comments stored a collaborator blob ref instead of inline markup
+        try {
+          text = await client.fetchMarkup(chunter.class.ChatMessage, m._id, 'message', m.message, 'markdown')
+        } catch { /* return raw as last resort */ }
+      }
       let author = m.createdBy ?? null
       if (m.createdBy != null) {
         // createdBy is a social id — resolve via SocialIdentity → Person
