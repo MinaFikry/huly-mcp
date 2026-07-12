@@ -53,8 +53,8 @@ The server is configured with environment variables (or a local `.env` file — 
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `HULY_URL` | Base URL of the Huly instance | `https://huly-con96.bit68-infra.com` |
-| `HULY_WORKSPACE` | Workspace identifier | `squadb` |
+| `HULY_URL` | Base URL of the Huly instance | `https://your-huly-instance.com` |
+| `HULY_WORKSPACE` | Workspace identifier | `your-workspace-name` |
 | `HULY_TOKEN` | Personal workspace token (**recommended**) | — |
 | `HULY_EMAIL` / `HULY_PASSWORD` | Login used only as a fallback to mint a token | — |
 
@@ -81,8 +81,8 @@ npm start
 
 ```bash
 claude mcp add huly \
-  --env HULY_URL=https://huly-con96.bit68-infra.com \
-  --env HULY_WORKSPACE=squadb \
+  --env HULY_URL=https://your-huly-instance.com \
+  --env HULY_WORKSPACE=your-workspace-name \
   --env HULY_TOKEN=PASTE_YOUR_TOKEN_HERE \
   -- node /absolute/path/to/huly-mcp-server/server.js
 ```
@@ -97,8 +97,8 @@ Or add it manually to `~/.claude.json` under `mcpServers`:
       "command": "node",
       "args": ["/absolute/path/to/huly-mcp-server/server.js"],
       "env": {
-        "HULY_URL": "https://huly-con96.bit68-infra.com",
-        "HULY_WORKSPACE": "squadb",
+        "HULY_URL": "https://your-huly-instance.com",
+        "HULY_WORKSPACE": "your-workspace-name",
         "HULY_TOKEN": "PASTE_YOUR_TOKEN_HERE"
       }
     }
@@ -112,8 +112,8 @@ Restart Claude Code, then verify with `claude mcp list`.
 
 ```bash
 codex mcp add huly \
-  --env HULY_URL=https://huly-con96.bit68-infra.com \
-  --env HULY_WORKSPACE=squadb \
+  --env HULY_URL=https://your-huly-instance.com \
+  --env HULY_WORKSPACE=your-workspace-name \
   --env HULY_TOKEN=PASTE_YOUR_TOKEN_HERE \
   -- node /absolute/path/to/huly-mcp-server/server.js
 ```
@@ -126,8 +126,8 @@ command = "node"
 args = ["/absolute/path/to/huly-mcp-server/server.js"]
 
 [mcp_servers.huly.env]
-HULY_URL = "https://huly-con96.bit68-infra.com"
-HULY_WORKSPACE = "squadb"
+HULY_URL = "https://your-huly-instance.com"
+HULY_WORKSPACE = "your-workspace-name"
 HULY_TOKEN = "PASTE_YOUR_TOKEN_HERE"
 ```
 
