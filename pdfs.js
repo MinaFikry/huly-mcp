@@ -2,7 +2,12 @@
  * PDF helpers: find PDFs embedded in Huly markup / attachments, download them,
  * and return their extracted text as MCP text blocks.
  */
-import { extractImages, extractText, getDocumentProxy } from 'unpdf'
+// unpdf is loaded on first use, so a load problem only affects PDF reading, not the whole server
+let unpdfPromise
+const loadUnpdf = () => (unpdfPromise ??= import('unpdf').catch((e) => {
+  unpdfPromise = undefined
+  throw new Error(`PDF support unavailable: ${e.message}`)
+}))
 import { collectFileIds, readStream, MAX_IMAGE_BYTES } from './images.js'
 import { encodePng } from './png.js'
 
@@ -33,6 +38,7 @@ const isPdfBytes = (buf) => buf.length >= 5 && buf.subarray(0, 5).toString('asci
  * from the first pages and encode them as PNG image blocks.
  */
 async function scannedPageImages(pdf, totalPages) {
+  const { extractImages } = await loadUnpdf()
   const blocks = []
   for (let page = 1; page <= Math.min(totalPages, SCAN_MAX_PAGES); page++) {
     for (const img of await extractImages(pdf, page)) {
@@ -54,6 +60,7 @@ export async function fetchPdfText(storage, blobId, maxChars = DEFAULT_MAX_PDF_C
   try {
     const buf = await readStream(await storage.get(blobId), MAX_PDF_BYTES)
     if (!isPdfBytes(buf)) return { error: 'file is not a valid PDF' }
+    const { getDocumentProxy, extractText } = await loadUnpdf()
     const pdf = await getDocumentProxy(new Uint8Array(buf))
     try {
       const { totalPages, text } = await extractText(pdf, { mergePages: true })

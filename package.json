@@ -1,11 +1,12 @@
 {
   "name": "@mina_ibrahem/huly-mcp",
-  "version": "2.0.4",
-  "description": "Self-hosted MCP server for Huly — developer/tester/PM toolkit for cards, comments, attachments, and rich search.",
+  "version": "2.0.5",
+  "description": "MCP server for Huly: 41 tools for issues, comments, images & PDFs, time tracking, to-dos, inbox, full-text search and PM reports.",
   "type": "module",
   "main": "server.js",
   "bin": {
-    "huly-mcp": "server.js"
+    "huly-mcp": "server.js",
+    "huly-mcp-token": "get-token.js"
   },
   "files": [
     "server.js",
@@ -21,7 +22,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node server.js",
@@ -32,7 +33,11 @@
     "huly",
     "tracker",
     "claude",
-    "codex"
+    "codex",
+    "images",
+    "pdf",
+    "time-tracking",
+    "project-management"
   ],
   "license": "MIT",
   "repository": {
@@ -56,7 +61,7 @@
     "@hcengineering/tags": "0.7.423",
     "@hcengineering/tracker": "0.7.423",
     "@modelcontextprotocol/sdk": "1.29.0",
-    "unpdf": "2.1.0",
+    "unpdf": "1.9.1",
     "zod": "4.4.3"
   }
 }

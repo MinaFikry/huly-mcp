@@ -7,6 +7,7 @@
  *
  * Usage:
  *   npm run token
+ *   # or, from npm: HULY_URL=... HULY_WORKSPACE=... HULY_EMAIL=... HULY_PASSWORD=... npx -p @mina_ibrahem/huly-mcp huly-mcp-token
  *   # or: HULY_URL=... HULY_WORKSPACE=... HULY_EMAIL=... HULY_PASSWORD=... node get-token.js
  *
  * The token is printed once. Paste it into your MCP config as HULY_TOKEN.

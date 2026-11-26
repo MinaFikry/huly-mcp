@@ -1,121 +1,74 @@
 # Huly MCP Server
 
-This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server for the **Huly** project and document management platform, allowing AI assistants such as **Claude Code** and **Codex** to interact with Huly directly.
+[![npm](https://img.shields.io/npm/v/@mina_ibrahem/huly-mcp)](https://www.npmjs.com/package/@mina_ibrahem/huly-mcp)
+[![license](https://img.shields.io/npm/l/@mina_ibrahem/huly-mcp)](LICENSE)
 
-## What is MCP?
+An [MCP](https://modelcontextprotocol.io) server that lets AI assistants such as **Claude Code** and **Codex** work in your [Huly](https://huly.io) workspace: read and update issues, comments, files, time and to-dos, and produce PM reports.
 
-Model Context Protocol (MCP) allows AI assistants to access external tools through a standardized interface. This server implements the MCP specification and talks to Huly through its official `@hcengineering` client SDK over WebSocket. It runs locally as a **stdio** server — the AI assistant launches it and communicates over standard input/output. There is no HTTP endpoint to host or expose.
+It has **41 tools** and runs locally over stdio. Your assistant starts it, and there is nothing to host. It talks to Huly through the official `@hcengineering` SDK, so it works with self-hosted Huly as well as huly.app.
 
-## Features
+## Highlights
 
-This MCP server provides access to the following Huly functionalities.
+- **Sees images and reads PDFs.** Screenshots pasted into a card or a comment, and image attachments, come back as real images the model can look at. PDFs come back as text; scanned PDFs come back as page images.
+- **Full comment threads.** Comments come with their replies. You can post comments and replies with files attached, and edit or delete your own.
+- **Daily work.** `my_day`, issues assigned to you across all projects, Planner to-dos, and your inbox.
+- **PM reports.** A daily `standup` per person, a `project_report` (status, workload, overdue, blocked, milestones, hours), and a card's change history.
+- **Bulk and structure.** Update up to 100 issues at once (with a dry run), set blocked-by / related links, move sub-issues, and create cards from templates.
+- **Time tracking.** Log time and pull timesheets with totals per person and per issue.
 
-### Search Actions
+## Quick start
 
-- **List Projects**: Retrieve all tracker projects and their identifiers.
-- **Search Issues**: Find issues in a project with rich filters — title, assignee, unassigned, status, priority, component, milestone, label, parent (sub-issues), modified-after, and due-before.
-- **Get Issue**: Fetch full detail of a single issue: markdown description, labels, parent/sub-issues, blocked-by / blocks / related issues, and comment & attachment counts. Images in the description or attached to the card are returned as viewable images; PDFs are returned as extracted text (scanned PDFs as page images).
-- **List Persons**: Fetch workspace people, filtered by name.
-- **List Statuses**: List workflow statuses (Todo, In Progress, Done…).
-- **List Components / Milestones / Labels**: List a project's components, milestones, and available labels.
-- **List Comments / Attachments**: Read an issue's comments (markdown, with author names) with their thread replies, and its attachments. Images and PDFs pasted into or attached to comments are returned the same way. Tune with `includeImages`, `maxImages`, `includePdfs`, `maxPdfs`, `maxPdfChars`.
-- **My Issues**: Issues assigned to you (or a teammate) across all projects — open, closed, or all — with counts per status and overdue items.
-- **My Day**: One-call daily overview: open assigned issues (overdue / due first), open to-dos, unread inbox, and hours logged today and this week.
-- **List Sub-issues**: An issue's sub-issues (direct or all levels) with status breakdown.
-- **Get Activity**: An issue's change history — who changed status, assignee, priority, relations, files, time — merged with comments.
-- **Standup**: Per-person summary of a project's day (cards moved, created, commented on, hours logged) plus currently blocked issues.
-- **Project Report**: Open/closed counts, issues per status and assignee, overdue and blocked issues, milestone progress, hours logged in a period.
-- **Download Attachment**: Save card or comment attachments to a local folder (never overwrites).
-- **Full-text Search**: Search the whole workspace — issue titles/descriptions, comments, to-dos, documents — with hits grouped by issue.
-- **List Time Reports**: Timesheet filtered by project, issue, person, and date range, with totals per person and per issue.
-- **List To-dos**: Planner to-dos for you or a teammate, filtered by open/done, project, or issue.
-- **List Notifications**: Your inbox, newest first, with the related issue, who triggered it, what changed, and a preview of comment text.
+**Requirements:** Node.js 22 or newer, and a Huly account.
 
-### Write Actions
+### 1. Get a personal token
 
-- **Create Issue**: Create a new issue under a project with title, markdown description, assignee, priority, component, milestone, due date, status, and optional parent (sub-issue).
-- **Update Issue**: Change any field of an issue — title, description, assignee, status, priority, component, milestone, due date, or estimation.
-- **Delete Issue**: Permanently remove an issue.
-- **Add Comment**: Post a markdown comment on an issue, optionally with attached files (images, PDFs, …) shown inside the comment.
-- **Edit / Delete Comment**: Change or remove your own comments and replies (other people's are refused).
-- **Reply to Comment**: Reply inside a comment's thread, optionally with attached files.
-- **Add Attachment**: Upload a local file as an attachment on an issue.
-- **Add / Remove Label**: Attach or remove a label (auto-creates the tag if it doesn't exist).
-- **Create Milestone**: Create a new milestone inside a project.
-- **Bulk Update Issues**: Apply the same status / assignee / priority / component / milestone / due date to up to 100 issues, with a dry-run preview.
-- **Set Parent**: Move an issue under another issue (loop-safe) or make it top-level.
-- **Create Issue from Template**: List a project's issue templates or create an issue (with labels and sub-issues) from one.
-- **Log Time**: Add a time report to an issue (defaults to you and today).
-- **Create / Complete To-do**: Add a Planner to-do (standalone or linked to an issue) and mark it done or reopen it.
-- **Add / Remove Relation**: Link issues as blocked-by, blocks, or related (works across projects).
-- **Mark Notifications Read**: Mark inbox notifications read (and optionally archive) by id, by issue, or all.
-
-## Installation
+Use a token so your password never sits in a config file:
 
 ```bash
-# Clone the repository
-git clone <REPO_URL> huly-mcp-server
-
-# Navigate to the project directory
-cd huly-mcp-server
-
-# Install dependencies
-npm install
+HULY_URL=https://your-huly-instance.com \
+HULY_WORKSPACE=your-workspace-name \
+HULY_EMAIL=you@example.com \
+HULY_PASSWORD='your-password' \
+npx -p @mina_ibrahem/huly-mcp huly-mcp-token
 ```
 
-> No build step is required — the server is plain ES-module JavaScript and runs directly on Node.js (≥ 18).
+It prints `HULY_TOKEN`. Keep it private.
 
-## Usage
+`HULY_WORKSPACE` is the workspace name in your Huly URL: `https://huly.example.com/workbench/<workspace>/…`.
 
-### Configuration
+### 2. Add it to your assistant
 
-The server is configured with environment variables (or a local `.env` file — copy `.env.example` to `.env`):
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `HULY_URL` | Base URL of the Huly instance | `https://your-huly-instance.com` |
-| `HULY_WORKSPACE` | Workspace identifier | `your-workspace-name` |
-| `HULY_TOKEN` | Personal workspace token (**recommended**) | — |
-| `HULY_EMAIL` / `HULY_PASSWORD` | Login used only as a fallback to mint a token | — |
-
-### Getting your token
-
-You authenticate with a personal token so your password never lives in any config file:
-
-```bash
-cp .env.example .env      # then fill in HULY_EMAIL and HULY_PASSWORD
-npm run token             # prints your personal HULY_TOKEN
-```
-
-Paste the printed token into `.env` as `HULY_TOKEN=...` and into your AI assistant's MCP config (below).
-
-### Running the server
-
-The server is normally launched by your AI assistant, but you can start it manually to verify it connects:
-
-```bash
-npm start
-```
-
-## Setup in Claude Code
+**Claude Code**
 
 ```bash
 claude mcp add huly \
   --env HULY_URL=https://your-huly-instance.com \
   --env HULY_WORKSPACE=your-workspace-name \
   --env HULY_TOKEN=PASTE_YOUR_TOKEN_HERE \
-  -- node /absolute/path/to/huly-mcp-server/server.js
+  -- npx -y @mina_ibrahem/huly-mcp@latest
 ```
 
-Or add it manually to `~/.claude.json` under `mcpServers`:
+**Codex**: in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.huly]
+command = "npx"
+args = ["-y", "@mina_ibrahem/huly-mcp@latest"]
+
+[mcp_servers.huly.env]
+HULY_URL = "https://your-huly-instance.com"
+HULY_WORKSPACE = "your-workspace-name"
+HULY_TOKEN = "PASTE_YOUR_TOKEN_HERE"
+```
+
+**Any other MCP client** (JSON config):
 
 ```json
 {
   "mcpServers": {
     "huly": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/huly-mcp-server/server.js"],
+      "command": "npx",
+      "args": ["-y", "@mina_ibrahem/huly-mcp@latest"],
       "env": {
         "HULY_URL": "https://your-huly-instance.com",
         "HULY_WORKSPACE": "your-workspace-name",
@@ -126,71 +79,158 @@ Or add it manually to `~/.claude.json` under `mcpServers`:
 }
 ```
 
-Restart Claude Code, then verify with `claude mcp list`.
+Restart the assistant and check that the server shows up (`claude mcp list` / `codex mcp list`).
 
-## Setup in Codex
+**More than one workspace?** Add one entry per workspace, each with its own name (`huly-team-a`, `huly-team-b`), `HULY_WORKSPACE` and token.
 
-```bash
-codex mcp add huly \
-  --env HULY_URL=https://your-huly-instance.com \
-  --env HULY_WORKSPACE=your-workspace-name \
-  --env HULY_TOKEN=PASTE_YOUR_TOKEN_HERE \
-  -- node /absolute/path/to/huly-mcp-server/server.js
-```
+### 3. Ask in plain language
 
-Or add it manually to `~/.codex/config.toml`:
+> my day
+> show OZ-979 with its screenshots
+> what's new in my inbox?
+> standup for DESCO yesterday
+> move DESCO-63, DESCO-64 and DESCO-65 to Todo
+> log 1.5 hours on DESCO-65
+> reply to Ali's comment on DESCO-238 and attach /home/me/fix.png
 
-```toml
-[mcp_servers.huly]
-command = "node"
-args = ["/absolute/path/to/huly-mcp-server/server.js"]
+## Tools
 
-[mcp_servers.huly.env]
-HULY_URL = "https://your-huly-instance.com"
-HULY_WORKSPACE = "your-workspace-name"
-HULY_TOKEN = "PASTE_YOUR_TOKEN_HERE"
-```
+### Issues
 
-Restart Codex, then verify with `codex mcp list`.
+| Tool | What it does |
+|---|---|
+| `search_issues` | Find issues in a project by title, assignee, status, priority, component, milestone, label, parent, modified-after, due-before |
+| `get_issue` | Full issue: description, labels, parent and sub-issues, blocked-by / blocks / related, **plus its images and PDFs** |
+| `create_issue` | New issue or sub-issue with description, assignee, priority, component, milestone, due date, status |
+| `update_issue` | Change any field |
+| `delete_issue` | Delete permanently |
+| `bulk_update_issues` | Same change (status, assignee, priority, component, milestone, due date) on up to 100 issues; `dryRun` to preview |
+| `create_issue_from_template` | List a project's templates, or create an issue from one (labels and sub-issues included) |
+| `set_parent` / `list_sub_issues` | Move an issue under another one (loop-safe) or make it top-level; list sub-issues at any depth |
+| `add_relation` / `remove_relation` | `blocked-by`, `blocks`, or `related` links, across projects too |
+| `add_label` / `remove_label` | Labels; a missing label is created |
+| `get_activity` | Who changed what and when, together with comments |
+
+### Comments and files
+
+| Tool | What it does |
+|---|---|
+| `list_comments` | Comments with their thread replies, **plus images and PDFs** in comments and replies |
+| `add_comment` | Markdown comment, optionally with files attached inside it |
+| `reply_to_comment` | Reply inside a comment's thread, optionally with files |
+| `update_comment` / `delete_comment` | Edit or delete **your own** comments and replies (other people's are refused) |
+| `add_attachment` / `list_attachments` | Upload a local file to a card, or list the card's files |
+| `download_attachment` | Save files from the card or its comments to a local folder; never overwrites |
+
+### Your day, to-dos and inbox
+
+| Tool | What it does |
+|---|---|
+| `my_day` | Open issues (overdue first), open to-dos, unread inbox, hours logged today and this week |
+| `get_my_issues` | Issues assigned to you or a teammate across all projects: open, closed, or all |
+| `list_todos` / `create_todo` / `complete_todo` | Planner to-dos, standalone or linked to an issue |
+| `list_notifications` / `mark_notifications_read` | Inbox with comment previews; mark read or archive |
+
+### Time and reports
+
+| Tool | What it does |
+|---|---|
+| `log_time` | Add a time report to an issue (defaults to you and today) |
+| `list_time_reports` | Timesheet by project, issue, person and date range, with totals |
+| `standup` | Per person for one day: cards moved, created, commented on, hours; plus open blocked issues |
+| `project_report` | Open and closed counts, issues per status and assignee, overdue, blocked, milestone progress, hours in a period |
+
+### Search and workspace
+
+| Tool | What it does |
+|---|---|
+| `fulltext_search` | Search issues, comments, to-dos and documents in one go; hits grouped by issue |
+| `list_projects`, `list_persons`, `list_statuses`, `list_components`, `list_milestones`, `list_labels` | Workspace lookups |
+| `create_milestone` | New milestone in a project |
+
+### Image and PDF options
+
+`get_issue` and `list_comments` take these options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `includeImages` | `true` | Return PNG, JPEG, GIF and WebP images |
+| `maxImages` | `10` | Images per call; each image up to 3.5 MB |
+| `includePdfs` | `true` | Return PDF text, or page images for scans |
+| `maxPdfs` | `5` | PDFs per call; each PDF up to 20 MB |
+| `maxPdfChars` | `20000` | Characters of text returned per PDF |
+
+## Configuration
+
+| Variable | Required | Description |
+|---|---|---|
+| `HULY_URL` | yes | Base URL of your Huly instance |
+| `HULY_WORKSPACE` | yes | Workspace name |
+| `HULY_TOKEN` | recommended | Personal token from `huly-mcp-token` |
+| `HULY_EMAIL` / `HULY_PASSWORD` | no | Login used only when no token is set |
+
+## Good to know
+
+- **It acts as you.** Every change is made with your Huly account and shows up under your name in the activity log.
+- **Huly automation still runs.** For example, completing a to-do that is linked to an issue can move the issue to In Progress, just as it does in the Huly UI.
+- **Search lags slightly.** Full-text search uses Huly's index, so very new cards and comments can take a moment to show up.
+- **Dates are UTC days.** `standup`, `project_report`, `my_day` and `list_time_reports` count days in UTC.
+- **Files are capped.** Uploads take absolute local paths, up to 50 MB each and 10 per call.
 
 ## Development
 
-### Project Structure
-
-```
-huly-mcp-server/
-├── server.js        # MCP server — all tool definitions and Huly client wiring
-├── get-token.js     # Mints a personal workspace token from email + password
-├── .env.example     # Configuration template (copy to .env)
-├── .gitignore       # Excludes .env, tokens, and node_modules
-├── package.json     # Pinned dependencies and npm scripts
-└── README.md
+```bash
+git clone https://github.com/MinaFikry/huly-mcp.git
+cd huly-mcp
+npm install
+cp .env.example .env   # fill in HULY_URL, HULY_WORKSPACE, HULY_TOKEN
+npm start              # starts the stdio server (Ctrl+C to stop)
 ```
 
-Each tool is defined in `server.js` as a `server.tool(name, description, schema, handler)` block. Handlers are wrapped in a `guard()` helper so thrown errors become clean MCP error responses instead of crashing the process.
+To point your assistant at your local copy, use `node /absolute/path/to/huly-mcp/server.js` instead of `npx`.
+
+### Project structure
+
+```
+server.js       MCP setup, Huly connection, shared helpers, core issue / label / attachment tools
+tools/          one module per area, each exporting register…Tools(server, ctx)
+  comments.js   list / add / reply / edit / delete comments
+  time.js       log_time, list_time_reports
+  todos.js      Planner to-dos
+  relations.js  blocked-by / blocks / related
+  notifications.js  inbox
+  search.js     full-text search (REST client)
+  me.js         get_my_issues, my_day
+  issues-extra.js   bulk update, sub-issues, templates
+  files.js      download_attachment
+  activity.js   get_activity, standup
+  reports.js    project_report
+media.js        markup parsing and image / PDF loading for tool results
+images.js       find and download images as MCP image blocks
+pdfs.js         PDF text extraction (unpdf), scanned-PDF fallback
+png.js          small PNG encoder for PDF page images
+uploads.js      upload local files and attach them to issues or comments
+get-token.js    mint a personal workspace token (huly-mcp-token)
+```
+
+Every handler is wrapped in `guard()`, so errors come back as clean MCP error results instead of crashing the server.
 
 ### Notes for maintainers
 
-Discovered against our Huly instance (server `0.7.242`, client `0.7.423`):
+Verified against a self-hosted Huly (server `0.7.242`, client `0.7.423`):
 
-- **Do not use the SDK `markdown()` helper** with `createDoc` / `updateDoc` / `addCollection`. In client `0.7.423`, `processMarkup` assigns the upload *promise* without awaiting it, storing `{}` instead of a markup ref. Call `await client.uploadMarkup(...)` explicitly and pass the returned ref.
-- **Comment authors**: `createdBy` is a social id — resolve via `contact.class.SocialIdentity` → `Person`, not `personUuid`.
-- **Person names** are stored `"LastName,FirstName"` — match by substring.
-
-## Testing
-
-Run the server manually and confirm it connects and lists tools:
-
-```bash
-npm start
-```
-
-There is no automated test suite yet. Contributions adding one are welcome.
+- **Upload markup explicitly.** Don't use the SDK `markdown()` helper with `createDoc` / `updateDoc` / `addCollection`. In `0.7.423` it stores `{}` instead of a markup ref. Call `await client.uploadMarkup(...)` and pass the returned ref.
+- **Top-level issues** hang off `tracker.ids.NoParent` with collection `subIssues`. That is the format the UI uses.
+- **Comment authors.** `createdBy` is a social id: resolve it via `contact.class.SocialIdentity` → `Person`.
+- **Who "you" are.** Inbox notifications are keyed by account uuid. Time reports and to-dos are keyed by the `Person` `_id`.
+- **Relation updates** use `$push` / `$pull`, so concurrent edits are not overwritten.
+- **No `$or` queries.** The server rejects them; use separate queries instead.
+- **Two different priority enums.** To-do priority (`@hcengineering/time` `ToDoPriority`) is numbered differently from issue priority.
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Issues and pull requests are welcome: https://github.com/MinaFikry/huly-mcp
 
 ## License
 
-This project is licensed under the MIT License.
+MIT
