@@ -25,6 +25,8 @@ const { SortingOrder, generateId } = require('@hcengineering/core')
 const { makeRank } = require('@hcengineering/rank')
 const { markdownToMarkup, markupToMarkdown } = require('@hcengineering/text-markdown')
 const { jsonToMarkup, markupToJSON } = require('@hcengineering/text')
+import { collectImageIds, isImageAttachment, loadImages, DEFAULT_MAX_IMAGES } from './images.js'
+import { collectPdfIds, isPdfAttachment, loadPdfs, DEFAULT_MAX_PDFS, DEFAULT_MAX_PDF_CHARS } from './pdfs.js'
 
 const HULY_URL = process.env.HULY_URL
 const WORKSPACE = process.env.HULY_WORKSPACE
@@ -63,6 +65,10 @@ const MIME = {
 // ---------- helpers ----------
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] })
+// JSON summary first, then image / PDF-text blocks so the model can read them
+const okWithMedia = (data, blocks) => ({
+  content: [{ type: 'text', text: JSON.stringify(data, null, 2) }, ...blocks],
+})
 const fail = (msg) => ({ content: [{ type: 'text', text: `Error: ${msg}` }], isError: true })
 
 async function getProject(identifier) {
@@ -152,6 +158,58 @@ async function issueSummary(i) {
 }
 
 // wrap handler: turn thrown errors into MCP error results instead of crashes
+// markup string (inline JSON) → { markdown, imageIds, pdfIds }
+function parseMarkup(markup) {
+  const json = markupToJSON(markup)
+  return { markdown: markupToMarkdown(json), imageIds: collectImageIds(json), pdfIds: collectPdfIds(json) }
+}
+
+const mediaOpts = {
+  includeImages: z.boolean().default(true).describe('Download embedded/attached images so they can be viewed'),
+  maxImages: z.number().int().min(0).max(30).default(DEFAULT_MAX_IMAGES),
+  includePdfs: z.boolean().default(true).describe('Download embedded/attached PDFs and return their text'),
+  maxPdfs: z.number().int().min(0).max(20).default(DEFAULT_MAX_PDFS),
+  maxPdfChars: z.number().int().min(500).max(200000).default(DEFAULT_MAX_PDF_CHARS)
+    .describe('Max characters of text returned per PDF'),
+}
+
+/**
+ * Build image + PDF download sources from inline markup ids and Attachment docs.
+ * Attachments already referenced inline are skipped to avoid duplicates.
+ */
+function mediaSources({ imageIds = [], pdfIds = [] }, atts, where, extra = {}) {
+  const inline = new Set([...imageIds, ...pdfIds])
+  const attached = atts.filter((a) => !inline.has(a.file))
+  const fromAtts = (pred) => attached.filter(pred)
+    .map((a) => ({ blobId: a.file, ...extra, label: `attachment ${a.name} on ${where}` }))
+  return {
+    images: [
+      ...imageIds.map((blobId) => ({ blobId, ...extra, label: `inline image in ${where}` })),
+      ...fromAtts(isImageAttachment),
+    ],
+    pdfs: [
+      ...pdfIds.map((blobId) => ({ blobId, ...extra, label: `inline PDF in ${where}` })),
+      ...fromAtts(isPdfAttachment),
+    ],
+  }
+}
+
+/** Download images and PDFs per the tool options; returns blocks + JSON reports. */
+async function loadMedia({ images, pdfs }, o) {
+  const wantImages = o.includeImages && images.length > 0
+  const wantPdfs = o.includePdfs && pdfs.length > 0
+  if (!wantImages && !wantPdfs) return { blocks: [], reports: {} }
+  const storage = await getStorage()
+  const img = wantImages ? await loadImages(storage, images, o.maxImages) : { blocks: [], report: undefined }
+  const pdf = wantPdfs
+    ? await loadPdfs(storage, pdfs, { maxPdfs: o.maxPdfs, maxChars: o.maxPdfChars })
+    : { blocks: [], report: undefined }
+  return {
+    blocks: [...img.blocks, ...pdf.blocks],
+    reports: { images: img.report, pdfs: pdf.report },
+  }
+}
+
 const guard = (fn) => async (args) => {
   try {
     return await fn(args)
@@ -286,17 +344,20 @@ server.tool(
 
 server.tool(
   'get_issue',
-  'Get full details of one issue: description, labels, sub-issues, attachment/comment counts',
-  { project: z.string(), identifier: z.string() },
-  guard(async ({ project, identifier }) => {
+  'Get full details of one issue: description, labels, sub-issues, attachment/comment counts. ' +
+    'Images in the description or attached are returned as viewable images; PDFs are returned as extracted text.',
+  { project: z.string(), identifier: z.string(), ...mediaOpts },
+  guard(async ({ project, identifier, ...opts }) => {
     const proj = await getProject(project)
     const issue = await getIssue(proj, identifier)
     let description = null
+    let descMedia = {}
     if (issue.description != null && issue.description !== '') {
       try {
-        description = await client.fetchMarkup(
-          tracker.class.Issue, issue._id, 'description', issue.description, 'markdown'
+        const markup = await client.fetchMarkup(
+          tracker.class.Issue, issue._id, 'description', issue.description, 'markup'
         )
+        ;({ markdown: description, ...descMedia } = parseMarkup(markup))
       } catch {
         description = '(could not fetch description)'
       }
@@ -306,7 +367,7 @@ server.tool(
     const parent = issue.attachedTo !== tracker.ids.NoParent
       ? await client.findOne(tracker.class.Issue, { _id: issue.attachedTo })
       : undefined
-    return ok({
+    const summary = {
       ...(await issueSummary(issue)),
       description,
       labels: labelRefs.map((l) => l.title),
@@ -317,7 +378,12 @@ server.tool(
       comments: issue.comments ?? 0,
       attachments: issue.attachments ?? 0,
       createdOn: issue.createdOn,
-    })
+    }
+    if (!opts.includeImages && !opts.includePdfs) return ok(summary)
+
+    const atts = await client.findAll(attachment.class.Attachment, { attachedTo: issue._id })
+    const { blocks, reports } = await loadMedia(mediaSources(descMedia, atts, 'card'), opts)
+    return okWithMedia({ ...summary, ...reports }, blocks)
   })
 )
 
@@ -542,9 +608,14 @@ server.tool(
 
 server.tool(
   'list_comments',
-  'List comments on an issue (markdown)',
-  { project: z.string(), identifier: z.string(), limit: z.number().int().positive().max(100).default(30) },
-  guard(async ({ project, identifier, limit }) => {
+  'List comments on an issue (markdown). Images in comments are returned as viewable images; PDFs as extracted text.',
+  {
+    project: z.string(),
+    identifier: z.string(),
+    limit: z.number().int().positive().max(100).default(30),
+    ...mediaOpts,
+  },
+  guard(async ({ project, identifier, limit, ...opts }) => {
     const proj = await getProject(project)
     const issue = await getIssue(proj, identifier)
     const msgs = await client.findAll(
@@ -553,14 +624,17 @@ server.tool(
       { limit, sort: { createdOn: SortingOrder.Ascending } }
     )
     const out = []
+    const sources = { images: [], pdfs: [] }
     for (const m of msgs) {
       let text = m.message
+      let media = {}
       try {
-        text = markupToMarkdown(markupToJSON(m.message))
+        ;({ markdown: text, ...media } = parseMarkup(m.message))
       } catch {
         // legacy comments stored a collaborator blob ref instead of inline markup
         try {
-          text = await client.fetchMarkup(chunter.class.ChatMessage, m._id, 'message', m.message, 'markdown')
+          const markup = await client.fetchMarkup(chunter.class.ChatMessage, m._id, 'message', m.message, 'markup')
+          ;({ markdown: text, ...media } = parseMarkup(markup))
         } catch { /* return raw as last resort */ }
       }
       let author = m.createdBy ?? null
@@ -572,14 +646,25 @@ server.tool(
           : await client.findOne(contact.class.Person, { personUuid: m.createdBy })
         if (person?.name != null) author = person.name
       }
+      const createdOn = m.createdOn ? new Date(m.createdOn).toISOString() : null
+      const atts = (m.attachments ?? 0) > 0
+        ? await client.findAll(attachment.class.Attachment, { attachedTo: m._id })
+        : []
+      const who = `comment by ${author ?? 'unknown'} at ${createdOn ?? '?'}`
+      const found = mediaSources(media, atts, who, { commentId: m._id })
+      sources.images.push(...found.images)
+      sources.pdfs.push(...found.pdfs)
       out.push({
         author,
         message: text,
-        createdOn: m.createdOn ? new Date(m.createdOn).toISOString() : null,
+        attachments: atts.map((a) => ({ name: a.name, type: a.type, size: a.size })),
+        createdOn,
         _id: m._id,
       })
     }
-    return ok(out)
+    const { blocks, reports } = await loadMedia(sources, opts)
+    if (blocks.length === 0 && reports.images === undefined && reports.pdfs === undefined) return ok(out)
+    return okWithMedia({ comments: out, ...reports }, blocks)
   })
 )
 

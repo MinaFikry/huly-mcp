@@ -9,6 +9,9 @@
   },
   "files": [
     "server.js",
+    "images.js",
+    "pdfs.js",
+    "png.js",
     "get-token.js",
     ".env.example",
     "README.md",
@@ -50,6 +53,7 @@
     "@hcengineering/tags": "0.7.423",
     "@hcengineering/tracker": "0.7.423",
     "@modelcontextprotocol/sdk": "1.29.0",
+    "unpdf": "2.1.0",
     "zod": "4.4.3"
   }
 }

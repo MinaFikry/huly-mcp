@@ -14,11 +14,11 @@ This MCP server provides access to the following Huly functionalities.
 
 - **List Projects**: Retrieve all tracker projects and their identifiers.
 - **Search Issues**: Find issues in a project with rich filters — title, assignee, unassigned, status, priority, component, milestone, label, parent (sub-issues), modified-after, and due-before.
-- **Get Issue**: Fetch full detail of a single issue: markdown description, labels, parent/sub-issues, and comment & attachment counts.
+- **Get Issue**: Fetch full detail of a single issue: markdown description, labels, parent/sub-issues, and comment & attachment counts. Images in the description or attached to the card are returned as viewable images; PDFs are returned as extracted text (scanned PDFs as page images).
 - **List Persons**: Fetch workspace people, filtered by name.
 - **List Statuses**: List workflow statuses (Todo, In Progress, Done…).
 - **List Components / Milestones / Labels**: List a project's components, milestones, and available labels.
-- **List Comments / Attachments**: Read an issue's comments (markdown, with author names) and its attachments.
+- **List Comments / Attachments**: Read an issue's comments (markdown, with author names) and its attachments. Images and PDFs pasted into or attached to comments are returned the same way. Tune with `includeImages`, `maxImages`, `includePdfs`, `maxPdfs`, `maxPdfChars`.
 
 ### Write Actions
 
