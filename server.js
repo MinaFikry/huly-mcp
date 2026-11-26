@@ -9,29 +9,30 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { createRequire } from 'node:module'
-import { readFile } from 'node:fs/promises'
-import { basename, extname } from 'node:path'
 
 // Huly packages are CJS — import via require
 const require = createRequire(import.meta.url)
 const { connect, connectStorage, connectRest, NodeWebSocketFactory } = require('@hcengineering/api-client')
 const tracker = require('@hcengineering/tracker').default
 const contact = require('@hcengineering/contact').default
-const chunter = require('@hcengineering/chunter').default
 const attachment = require('@hcengineering/attachment').default
 const tags = require('@hcengineering/tags').default
 const core = require('@hcengineering/core').default
 const { SortingOrder, generateId } = require('@hcengineering/core')
 const { makeRank } = require('@hcengineering/rank')
-const { markdownToMarkup } = require('@hcengineering/text-markdown')
-const { jsonToMarkup } = require('@hcengineering/text')
 import { parseMarkup, mediaOpts, mediaSources, loadMedia } from './media.js'
+import { attachFiles, validateFiles } from './uploads.js'
 import { registerCommentTools } from './tools/comments.js'
 import { registerTimeTools } from './tools/time.js'
 import { registerTodoTools } from './tools/todos.js'
 import { registerRelationTools, issueRelations } from './tools/relations.js'
 import { registerNotificationTools } from './tools/notifications.js'
 import { registerSearchTools } from './tools/search.js'
+import { registerMeTools } from './tools/me.js'
+import { registerIssueExtraTools } from './tools/issues-extra.js'
+import { registerFileTools } from './tools/files.js'
+import { registerActivityTools } from './tools/activity.js'
+import { registerReportTools } from './tools/reports.js'
 
 const HULY_URL = process.env.HULY_URL
 const WORKSPACE = process.env.HULY_WORKSPACE
@@ -71,11 +72,6 @@ const getRest = lazy(() => connectRest(HULY_URL, auth))
 
 const PRIORITY = { NoPriority: 0, Urgent: 1, High: 2, Medium: 3, Low: 4 }
 const PRIORITY_NAME = Object.fromEntries(Object.entries(PRIORITY).map(([k, v]) => [v, k]))
-const MIME = {
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
-  '.webp': 'image/webp', '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown',
-  '.json': 'application/json', '.zip': 'application/zip', '.mp4': 'video/mp4', '.csv': 'text/csv',
-}
 
 // ---------- helpers ----------
 
@@ -213,6 +209,95 @@ async function authorName(socialId) {
   return authorCache.get(socialId)
 }
 
+/**
+ * Field updates shared by update_issue and bulk_update_issues
+ * (everything except description, which needs the issue id to upload).
+ */
+async function buildIssueUpdate(proj, a) {
+  const update = {}
+  if (a.title !== undefined) update.title = a.title
+  if (a.assignee !== undefined) update.assignee = a.assignee === null ? null : (await findPerson(a.assignee))._id
+  if (a.status !== undefined) update.status = (await findStatus(proj, a.status))._id
+  if (a.priority !== undefined) update.priority = PRIORITY[a.priority]
+  if (a.component !== undefined) {
+    update.component = a.component === null ? null : (await findComponent(proj, a.component))._id
+  }
+  if (a.milestone !== undefined) {
+    update.milestone = a.milestone === null ? null : (await findMilestone(proj, a.milestone))._id
+  }
+  if (a.dueDate !== undefined) update.dueDate = a.dueDate === null ? null : new Date(a.dueDate).getTime()
+  if (a.estimation !== undefined) update.estimation = a.estimation
+  return update
+}
+
+/** Attach an existing label (TagElement) to an issue. */
+async function attachTag(issue, el) {
+  await client.addCollection(
+    tags.class.TagReference, issue.space, issue._id, tracker.class.Issue, 'labels',
+    { title: el.title, tag: el._id, color: el.color ?? 0 }
+  )
+}
+
+/** The parents chain stored on a sub-issue of parentIssue. */
+const parentsOf = (parentIssue) => [
+  ...(parentIssue.parents || []),
+  { parentId: parentIssue._id, parentTitle: parentIssue.title, space: parentIssue.space, identifier: parentIssue.identifier },
+]
+
+/**
+ * Create an issue from already-resolved refs.
+ * description: { markdown } or { markup } (inline ProseMirror JSON string).
+ * @returns {Promise<{ identifier: string, issueId: string }>}
+ */
+async function createIssue(proj, f) {
+  const incResult = await client.updateDoc(
+    tracker.class.Project, core.space.Space, proj._id, { $inc: { sequence: 1 } }, true
+  )
+  const number = incResult.object.sequence
+  const identifier = `${proj.identifier}-${number}`
+  const lastOne = await client.findOne(tracker.class.Issue, { space: proj._id }, { sort: { rank: SortingOrder.Descending } })
+  const issueId = generateId()
+  // upload description markup explicitly (see note in update_issue about the SDK bug)
+  const descriptionRef = f.description?.markdown
+    ? await client.uploadMarkup(tracker.class.Issue, issueId, 'description', f.description.markdown, 'markdown')
+    : f.description?.markup
+      ? await client.uploadMarkup(tracker.class.Issue, issueId, 'description', f.description.markup, 'markup')
+      : null
+  const parent = f.parentIssue
+  // top-level issues hang off tracker.ids.NoParent, exactly like issues created in the Huly UI
+  await client.addCollection(
+    tracker.class.Issue, proj._id,
+    parent ? parent._id : tracker.ids.NoParent,
+    tracker.class.Issue,
+    'subIssues',
+    {
+      title: f.title,
+      description: descriptionRef,
+      assignee: f.assignee ?? null,
+      component: f.component ?? null,
+      milestone: f.milestone ?? null,
+      number,
+      identifier,
+      priority: f.priority ?? PRIORITY.NoPriority,
+      rank: makeRank(lastOne?.rank, undefined),
+      status: f.status ?? proj.defaultIssueStatus,
+      kind: tracker.taskTypes.Issue,
+      doneState: null,
+      dueDate: f.dueDate ?? null,
+      comments: 0,
+      subIssues: 0,
+      parents: parent ? parentsOf(parent) : [],
+      reportedTime: 0,
+      remainingTime: 0,
+      estimation: f.estimation ?? 0,
+      reports: 0,
+      childInfo: [],
+    },
+    issueId
+  )
+  return { identifier, issueId }
+}
+
 // wrap handler: turn thrown errors into MCP error results instead of crashes
 const guard = (fn) => async (args) => {
   try {
@@ -229,7 +314,8 @@ const server = new McpServer({ name: 'huly-mine', version: '2.0.0' })
 // shared helpers handed to the tool modules in ./tools
 const ctx = {
   client, ok, okWithMedia, guard, getStorage, getRest,
-  getProject, getIssue, findIssueAnywhere, resolvePerson, personName, authorName, issueRefs, myAccount,
+  getProject, getIssue, findIssueAnywhere, resolvePerson, personName, authorName, issueRefs, myAccount, issueSummary,
+  createIssue, buildIssueUpdate, attachTag, parentsOf, statusLabel, PRIORITY, PRIORITY_NAME,
 }
 
 // ===== projects / people / metadata =====
@@ -417,74 +503,18 @@ server.tool(
   },
   guard(async (a) => {
     const proj = await getProject(a.project)
-    const assigneeRef = a.assignee ? (await findPerson(a.assignee))._id : null
-    const componentRef = a.component ? (await findComponent(proj, a.component))._id : null
-    const milestoneRef = a.milestone ? (await findMilestone(proj, a.milestone))._id : null
-    const statusRef = a.status ? (await findStatus(proj, a.status))._id : proj.defaultIssueStatus
-    const parentIssue = a.parent ? await getIssue(proj, a.parent) : undefined
-
-    const incResult = await client.updateDoc(
-      tracker.class.Project, core.space.Space, proj._id, { $inc: { sequence: 1 } }, true
-    )
-    const number = incResult.object.sequence
-    const identifier = `${proj.identifier}-${number}`
-    const lastOne = await client.findOne(
-      tracker.class.Issue, { space: proj._id }, { sort: { rank: SortingOrder.Descending } }
-    )
-
-    const issueId = generateId()
-    // upload description markup explicitly (see note in update_issue about the SDK bug)
-    const descriptionRef = a.description
-      ? await client.uploadMarkup(tracker.class.Issue, issueId, 'description', a.description, 'markdown')
-      : null
-
-    const attachedTo = parentIssue ? parentIssue._id : proj._id
-    const attachedToClass = parentIssue ? tracker.class.Issue : tracker.class.Project
-    const collection = parentIssue ? 'subIssues' : 'issues'
-    const parents = parentIssue
-      ? [
-          ...(parentIssue.parents || []),
-          {
-            parentId: parentIssue._id,
-            parentTitle: parentIssue.title,
-            space: proj._id,
-            identifier: parentIssue.identifier,
-          }
-        ]
-      : []
-
-    await client.addCollection(
-      tracker.class.Issue,
-      proj._id,
-      attachedTo,
-      attachedToClass,
-      collection,
-      {
-        title: a.title,
-        description: descriptionRef,
-        assignee: assigneeRef,
-        component: componentRef,
-        milestone: milestoneRef,
-        number,
-        identifier,
-        priority: PRIORITY[a.priority],
-        rank: makeRank(lastOne?.rank, undefined),
-        status: statusRef,
-        kind: tracker.taskTypes.Issue,
-        doneState: null,
-        dueDate: a.dueDate ? new Date(a.dueDate).getTime() : null,
-        comments: 0,
-        subIssues: 0,
-        parents,
-        reportedTime: 0,
-        remainingTime: 0,
-        estimation: 0,
-        reports: 0,
-        childInfo: [],
-      },
-      issueId
-    )
-    return ok({ identifier, issueId })
+    const created = await createIssue(proj, {
+      title: a.title,
+      description: a.description ? { markdown: a.description } : undefined,
+      assignee: a.assignee ? (await findPerson(a.assignee))._id : null,
+      component: a.component ? (await findComponent(proj, a.component))._id : null,
+      milestone: a.milestone ? (await findMilestone(proj, a.milestone))._id : null,
+      status: a.status ? (await findStatus(proj, a.status))._id : undefined,
+      priority: PRIORITY[a.priority],
+      dueDate: a.dueDate ? new Date(a.dueDate).getTime() : null,
+      parentIssue: a.parent ? await getIssue(proj, a.parent) : undefined,
+    })
+    return ok(created)
   })
 )
 
@@ -507,23 +537,7 @@ server.tool(
   guard(async (a) => {
     const proj = await getProject(a.project)
     const issue = await getIssue(proj, a.identifier)
-    const update = {}
-    if (a.title !== undefined) update.title = a.title
-    if (a.assignee !== undefined) {
-      update.assignee = a.assignee === null ? null : (await findPerson(a.assignee))._id
-    }
-    if (a.status !== undefined) update.status = (await findStatus(proj, a.status))._id
-    if (a.priority !== undefined) update.priority = PRIORITY[a.priority]
-    if (a.component !== undefined) {
-      update.component = a.component === null ? null : (await findComponent(proj, a.component))._id
-    }
-    if (a.milestone !== undefined) {
-      update.milestone = a.milestone === null ? null : (await findMilestone(proj, a.milestone))._id
-    }
-    if (a.dueDate !== undefined) {
-      update.dueDate = a.dueDate === null ? null : new Date(a.dueDate).getTime()
-    }
-    if (a.estimation !== undefined) update.estimation = a.estimation
+    const update = await buildIssueUpdate(proj, a)
     if (a.description !== undefined) {
       // NOTE: don't use the markdown() helper here — the SDK's processMarkup
       // assigns the upload promise without awaiting it (bug in 0.7.423),
@@ -545,7 +559,8 @@ server.tool(
   guard(async ({ project, identifier }) => {
     const proj = await getProject(project)
     const issue = await getIssue(proj, identifier)
-    await client.removeDoc(tracker.class.Issue, proj._id, issue._id)
+    // removeCollection keeps the parent's sub-issue counter in sync
+    await client.removeCollection(issue._class, issue.space, issue._id, issue.attachedTo, issue.attachedToClass, issue.collection)
     return ok({ identifier, deleted: true })
   })
 )
@@ -572,10 +587,7 @@ server.tool(
       }, elId)
       el = { _id: elId, title: label, color: 0 }
     }
-    await client.addCollection(
-      tags.class.TagReference, proj._id, issue._id, tracker.class.Issue, 'labels',
-      { title: el.title, tag: el._id, color: el.color ?? 0 }
-    )
+    await attachTag(issue, el)
     return ok({ identifier, label: el.title })
   })
 )
@@ -597,26 +609,6 @@ server.tool(
   })
 )
 
-// ===== comments =====
-
-server.tool(
-  'add_comment',
-  'Add a markdown comment to an issue',
-  { project: z.string(), identifier: z.string(), message: z.string().describe('Markdown comment body') },
-  guard(async ({ project, identifier, message }) => {
-    const proj = await getProject(project)
-    const issue = await getIssue(proj, identifier)
-    const commentId = generateId()
-    const markup = jsonToMarkup(markdownToMarkup(message))
-    await client.addCollection(
-      chunter.class.ChatMessage, proj._id, issue._id, tracker.class.Issue, 'comments',
-      { message: markup, attachments: 0 },
-      commentId
-    )
-    return ok({ identifier, commentId })
-  })
-)
-
 // ===== attachments =====
 
 server.tool(
@@ -628,25 +620,10 @@ server.tool(
     filePath: z.string().describe('Absolute path of the file to upload'),
   },
   guard(async ({ project, identifier, filePath }) => {
-    const proj = await getProject(project)
-    const issue = await getIssue(proj, identifier)
-    const data = await readFile(filePath)
-    const name = basename(filePath)
-    const contentType = MIME[extname(name).toLowerCase()] ?? 'application/octet-stream'
-    const storage = await getStorage()
-    const blobId = generateId()
-    const blob = await storage.put(blobId, data, contentType, data.length)
-    await client.addCollection(
-      attachment.class.Attachment, proj._id, issue._id, tracker.class.Issue, 'attachments',
-      {
-        name,
-        file: blob._id,
-        size: data.length,
-        type: contentType,
-        lastModified: Date.now(),
-      }
-    )
-    return ok({ identifier, attached: name, size: data.length, blobId: blob._id })
+    const issue = await getIssue(await getProject(project), identifier)
+    await validateFiles([filePath])
+    const [file] = await attachFiles(ctx, issue, [filePath])
+    return ok({ identifier, attached: file.name, size: file.size, blobId: file.blobId })
   })
 )
 
@@ -694,6 +671,11 @@ registerTodoTools(server, ctx)
 registerRelationTools(server, ctx)
 registerNotificationTools(server, ctx)
 registerSearchTools(server, ctx)
+registerMeTools(server, ctx)
+registerIssueExtraTools(server, ctx)
+registerFileTools(server, ctx)
+registerActivityTools(server, ctx)
+registerReportTools(server, ctx)
 
 // ---------- start ----------
 

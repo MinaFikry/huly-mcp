@@ -30,8 +30,30 @@ async function messagePreview(client, n) {
   }
 }
 
+/** Format InboxNotification docs for output. */
+export async function notificationRows({ client, issueRefs }, items) {
+  const refs = await issueRefs(items.filter((n) => n.objectClass === tracker.class.Issue).map((n) => n.objectId))
+  const rows = []
+  for (const n of items) {
+    const p = n.intlParams ?? {}
+    rows.push({
+      createdOn: n.createdOn ? new Date(n.createdOn).toISOString() : null,
+      read: n.isViewed,
+      from: p.senderName ?? null,
+      issue: refs.get(n.objectId)?.identifier ?? null,
+      title: p.title ?? p.issueTitle ?? refs.get(n.objectId)?.title ?? null,
+      event: lastPart(n.body) ?? lastPart(n._class),
+      changed: lastPart(n.intlParamsNotLocalized?.property),
+      message: await messagePreview(client, n),
+      objectClass: n.objectClass,
+      _id: n._id,
+    })
+  }
+  return rows
+}
+
 export function registerNotificationTools(server, ctx) {
-  const { client, ok, guard, getProject, getIssue, myAccount, issueRefs } = ctx
+  const { client, ok, guard, getProject, getIssue, myAccount } = ctx
 
   server.tool(
     'list_notifications',
@@ -53,23 +75,7 @@ export function registerNotificationTools(server, ctx) {
         ? items.total
         : (await client.findAll(notification.class.InboxNotification,
           { user: account.uuid, isViewed: false, archived: false }, { limit: 1, total: true })).total
-      const refs = await issueRefs(items.filter((n) => n.objectClass === tracker.class.Issue).map((n) => n.objectId))
-      const rows = []
-      for (const n of items) {
-        const p = n.intlParams ?? {}
-        rows.push({
-          createdOn: n.createdOn ? new Date(n.createdOn).toISOString() : null,
-          read: n.isViewed,
-          from: p.senderName ?? null,
-          issue: refs.get(n.objectId)?.identifier ?? null,
-          title: p.title ?? p.issueTitle ?? refs.get(n.objectId)?.title ?? null,
-          event: lastPart(n.body) ?? lastPart(n._class),
-          changed: lastPart(n.intlParamsNotLocalized?.property),
-          message: await messagePreview(client, n),
-          objectClass: n.objectClass,
-          _id: n._id,
-        })
-      }
+      const rows = await notificationRows(ctx, items)
       return ok({ unreadTotal, count: rows.length, totalMatching: items.total, notifications: rows })
     })
   )

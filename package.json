@@ -14,6 +14,7 @@
     "png.js",
     "tools/",
     "media.js",
+    "uploads.js",
     "get-token.js",
     ".env.example",
     "README.md",

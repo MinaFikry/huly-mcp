@@ -17,27 +17,28 @@ const PRIORITIES = ['Urgent', 'High', 'Medium', 'Low', 'NoPriority']
 
 const isoOrNull = (ms) => (ms ? new Date(ms).toISOString() : null)
 
-export function registerTodoTools(server, ctx) {
-  const { client, ok, guard, getProject, getIssue, resolvePerson, issueRefs, personName } = ctx
-
-  async function todoRows(todos) {
-    const refs = await issueRefs(todos.filter((t) => t.attachedToClass === tracker.class.Issue).map((t) => t.attachedTo))
-    const rows = []
-    for (const t of todos) {
-      rows.push({
-        title: t.title,
-        done: t.doneOn != null,
-        doneOn: isoOrNull(t.doneOn),
-        priority: ToDoPriority[t.priority] ?? t.priority,
-        person: await personName(t.user),
-        issue: refs.get(t.attachedTo)?.identifier ?? null,
-        dueDate: isoOrNull(t.dueDate),
-        createdOn: isoOrNull(t.createdOn),
-        _id: t._id,
-      })
-    }
-    return rows
+/** Format ToDo docs for output (issue identifiers resolved in one batch). */
+export async function todoRows({ issueRefs, personName }, todos) {
+  const refs = await issueRefs(todos.filter((t) => t.attachedToClass === tracker.class.Issue).map((t) => t.attachedTo))
+  const rows = []
+  for (const t of todos) {
+    rows.push({
+      title: t.title,
+      done: t.doneOn != null,
+      doneOn: isoOrNull(t.doneOn),
+      priority: ToDoPriority[t.priority] ?? t.priority,
+      person: await personName(t.user),
+      issue: refs.get(t.attachedTo)?.identifier ?? null,
+      dueDate: isoOrNull(t.dueDate),
+      createdOn: isoOrNull(t.createdOn),
+      _id: t._id,
+    })
   }
+  return rows
+}
+
+export function registerTodoTools(server, ctx) {
+  const { client, ok, guard, getProject, getIssue, resolvePerson } = ctx
 
   server.tool(
     'list_todos',
@@ -64,7 +65,7 @@ export function registerTodoTools(server, ctx) {
         limit, total: true,
         sort: status === 'done' ? { doneOn: SortingOrder.Descending } : { rank: SortingOrder.Ascending },
       })
-      return ok({ person: owner.name, count: todos.length, totalMatching: todos.total, todos: await todoRows(todos) })
+      return ok({ person: owner.name, count: todos.length, totalMatching: todos.total, todos: await todoRows(ctx, todos) })
     })
   )
 

@@ -19,6 +19,13 @@ This MCP server provides access to the following Huly functionalities.
 - **List Statuses**: List workflow statuses (Todo, In Progress, Done…).
 - **List Components / Milestones / Labels**: List a project's components, milestones, and available labels.
 - **List Comments / Attachments**: Read an issue's comments (markdown, with author names) with their thread replies, and its attachments. Images and PDFs pasted into or attached to comments are returned the same way. Tune with `includeImages`, `maxImages`, `includePdfs`, `maxPdfs`, `maxPdfChars`.
+- **My Issues**: Issues assigned to you (or a teammate) across all projects — open, closed, or all — with counts per status and overdue items.
+- **My Day**: One-call daily overview: open assigned issues (overdue / due first), open to-dos, unread inbox, and hours logged today and this week.
+- **List Sub-issues**: An issue's sub-issues (direct or all levels) with status breakdown.
+- **Get Activity**: An issue's change history — who changed status, assignee, priority, relations, files, time — merged with comments.
+- **Standup**: Per-person summary of a project's day (cards moved, created, commented on, hours logged) plus currently blocked issues.
+- **Project Report**: Open/closed counts, issues per status and assignee, overdue and blocked issues, milestone progress, hours logged in a period.
+- **Download Attachment**: Save card or comment attachments to a local folder (never overwrites).
 - **Full-text Search**: Search the whole workspace — issue titles/descriptions, comments, to-dos, documents — with hits grouped by issue.
 - **List Time Reports**: Timesheet filtered by project, issue, person, and date range, with totals per person and per issue.
 - **List To-dos**: Planner to-dos for you or a teammate, filtered by open/done, project, or issue.
@@ -29,10 +36,15 @@ This MCP server provides access to the following Huly functionalities.
 - **Create Issue**: Create a new issue under a project with title, markdown description, assignee, priority, component, milestone, due date, status, and optional parent (sub-issue).
 - **Update Issue**: Change any field of an issue — title, description, assignee, status, priority, component, milestone, due date, or estimation.
 - **Delete Issue**: Permanently remove an issue.
-- **Add Comment**: Post a markdown comment on an issue.
+- **Add Comment**: Post a markdown comment on an issue, optionally with attached files (images, PDFs, …) shown inside the comment.
+- **Edit / Delete Comment**: Change or remove your own comments and replies (other people's are refused).
+- **Reply to Comment**: Reply inside a comment's thread, optionally with attached files.
 - **Add Attachment**: Upload a local file as an attachment on an issue.
 - **Add / Remove Label**: Attach or remove a label (auto-creates the tag if it doesn't exist).
 - **Create Milestone**: Create a new milestone inside a project.
+- **Bulk Update Issues**: Apply the same status / assignee / priority / component / milestone / due date to up to 100 issues, with a dry-run preview.
+- **Set Parent**: Move an issue under another issue (loop-safe) or make it top-level.
+- **Create Issue from Template**: List a project's issue templates or create an issue (with labels and sub-issues) from one.
 - **Log Time**: Add a time report to an issue (defaults to you and today).
 - **Create / Complete To-do**: Add a Planner to-do (standalone or linked to an issue) and mark it done or reopen it.
 - **Add / Remove Relation**: Link issues as blocked-by, blocks, or related (works across projects).
