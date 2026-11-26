@@ -12,6 +12,8 @@
     "images.js",
     "pdfs.js",
     "png.js",
+    "tools/",
+    "media.js",
     "get-token.js",
     ".env.example",
     "README.md",

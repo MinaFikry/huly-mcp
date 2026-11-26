@@ -14,7 +14,7 @@ import { basename, extname } from 'node:path'
 
 // Huly packages are CJS — import via require
 const require = createRequire(import.meta.url)
-const { connect, connectStorage, NodeWebSocketFactory } = require('@hcengineering/api-client')
+const { connect, connectStorage, connectRest, NodeWebSocketFactory } = require('@hcengineering/api-client')
 const tracker = require('@hcengineering/tracker').default
 const contact = require('@hcengineering/contact').default
 const chunter = require('@hcengineering/chunter').default
@@ -23,10 +23,15 @@ const tags = require('@hcengineering/tags').default
 const core = require('@hcengineering/core').default
 const { SortingOrder, generateId } = require('@hcengineering/core')
 const { makeRank } = require('@hcengineering/rank')
-const { markdownToMarkup, markupToMarkdown } = require('@hcengineering/text-markdown')
-const { jsonToMarkup, markupToJSON } = require('@hcengineering/text')
-import { collectImageIds, isImageAttachment, loadImages, DEFAULT_MAX_IMAGES } from './images.js'
-import { collectPdfIds, isPdfAttachment, loadPdfs, DEFAULT_MAX_PDFS, DEFAULT_MAX_PDF_CHARS } from './pdfs.js'
+const { markdownToMarkup } = require('@hcengineering/text-markdown')
+const { jsonToMarkup } = require('@hcengineering/text')
+import { parseMarkup, mediaOpts, mediaSources, loadMedia } from './media.js'
+import { registerCommentTools } from './tools/comments.js'
+import { registerTimeTools } from './tools/time.js'
+import { registerTodoTools } from './tools/todos.js'
+import { registerRelationTools, issueRelations } from './tools/relations.js'
+import { registerNotificationTools } from './tools/notifications.js'
+import { registerSearchTools } from './tools/search.js'
 
 const HULY_URL = process.env.HULY_URL
 const WORKSPACE = process.env.HULY_WORKSPACE
@@ -45,12 +50,22 @@ const client = await connect(HULY_URL, {
   connectionTimeout: 30000,
 })
 
-// storage client is lazy — only needed for attachments
-let storagePromise
-function getStorage() {
-  storagePromise ??= connectStorage(HULY_URL, auth)
-  return storagePromise
+/** Memoize an async factory, but forget failures so the next call retries. */
+function lazy(factory) {
+  let promise
+  return () => {
+    promise ??= factory().catch((e) => {
+      promise = undefined
+      throw e
+    })
+    return promise
+  }
 }
+
+// storage client is lazy — only needed for attachments
+const getStorage = lazy(() => connectStorage(HULY_URL, auth))
+// REST client is lazy — only needed for full-text search
+const getRest = lazy(() => connectRest(HULY_URL, auth))
 
 // ---------- constants ----------
 
@@ -157,59 +172,48 @@ async function issueSummary(i) {
   }
 }
 
+// current account / person (cached for the connection's lifetime)
+const myAccount = lazy(() => client.getAccount())
+const myPerson = lazy(async () => {
+  const acc = await myAccount()
+  const p = await client.findOne(contact.class.Person, { personUuid: acc.uuid })
+  if (p === undefined) throw new Error('Could not find your Person record')
+  return p
+})
+
+/** Person by name substring, or the current user when name is omitted. */
+const resolvePerson = (name) => (name === undefined ? myPerson() : findPerson(name))
+
+/** Issue by identifier in any project, e.g. DESCO-12. */
+async function findIssueAnywhere(identifier) {
+  const issue = await client.findOne(tracker.class.Issue, { identifier })
+  if (issue === undefined) throw new Error(`Issue '${identifier}' not found`)
+  return issue
+}
+
+/** Map issue _id → { identifier, title } for a batch of ids. */
+async function issueRefs(ids) {
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (unique.length === 0) return new Map()
+  const issues = await client.findAll(tracker.class.Issue, { _id: { $in: unique } })
+  return new Map(issues.map((i) => [i._id, { identifier: i.identifier, title: i.title }]))
+}
+
+// createdBy is a social id — resolve via SocialIdentity → Person
+const authorCache = new Map()
+async function authorName(socialId) {
+  if (socialId == null) return null
+  if (!authorCache.has(socialId)) {
+    const social = await client.findOne(contact.class.SocialIdentity, { _id: socialId })
+    const person = social != null
+      ? await client.findOne(contact.class.Person, { _id: social.attachedTo })
+      : await client.findOne(contact.class.Person, { personUuid: socialId })
+    authorCache.set(socialId, person?.name ?? socialId)
+  }
+  return authorCache.get(socialId)
+}
+
 // wrap handler: turn thrown errors into MCP error results instead of crashes
-// markup string (inline JSON) → { markdown, imageIds, pdfIds }
-function parseMarkup(markup) {
-  const json = markupToJSON(markup)
-  return { markdown: markupToMarkdown(json), imageIds: collectImageIds(json), pdfIds: collectPdfIds(json) }
-}
-
-const mediaOpts = {
-  includeImages: z.boolean().default(true).describe('Download embedded/attached images so they can be viewed'),
-  maxImages: z.number().int().min(0).max(30).default(DEFAULT_MAX_IMAGES),
-  includePdfs: z.boolean().default(true).describe('Download embedded/attached PDFs and return their text'),
-  maxPdfs: z.number().int().min(0).max(20).default(DEFAULT_MAX_PDFS),
-  maxPdfChars: z.number().int().min(500).max(200000).default(DEFAULT_MAX_PDF_CHARS)
-    .describe('Max characters of text returned per PDF'),
-}
-
-/**
- * Build image + PDF download sources from inline markup ids and Attachment docs.
- * Attachments already referenced inline are skipped to avoid duplicates.
- */
-function mediaSources({ imageIds = [], pdfIds = [] }, atts, where, extra = {}) {
-  const inline = new Set([...imageIds, ...pdfIds])
-  const attached = atts.filter((a) => !inline.has(a.file))
-  const fromAtts = (pred) => attached.filter(pred)
-    .map((a) => ({ blobId: a.file, ...extra, label: `attachment ${a.name} on ${where}` }))
-  return {
-    images: [
-      ...imageIds.map((blobId) => ({ blobId, ...extra, label: `inline image in ${where}` })),
-      ...fromAtts(isImageAttachment),
-    ],
-    pdfs: [
-      ...pdfIds.map((blobId) => ({ blobId, ...extra, label: `inline PDF in ${where}` })),
-      ...fromAtts(isPdfAttachment),
-    ],
-  }
-}
-
-/** Download images and PDFs per the tool options; returns blocks + JSON reports. */
-async function loadMedia({ images, pdfs }, o) {
-  const wantImages = o.includeImages && images.length > 0
-  const wantPdfs = o.includePdfs && pdfs.length > 0
-  if (!wantImages && !wantPdfs) return { blocks: [], reports: {} }
-  const storage = await getStorage()
-  const img = wantImages ? await loadImages(storage, images, o.maxImages) : { blocks: [], report: undefined }
-  const pdf = wantPdfs
-    ? await loadPdfs(storage, pdfs, { maxPdfs: o.maxPdfs, maxChars: o.maxPdfChars })
-    : { blocks: [], report: undefined }
-  return {
-    blocks: [...img.blocks, ...pdf.blocks],
-    reports: { images: img.report, pdfs: pdf.report },
-  }
-}
-
 const guard = (fn) => async (args) => {
   try {
     return await fn(args)
@@ -221,6 +225,12 @@ const guard = (fn) => async (args) => {
 // ---------- server ----------
 
 const server = new McpServer({ name: 'huly-mine', version: '2.0.0' })
+
+// shared helpers handed to the tool modules in ./tools
+const ctx = {
+  client, ok, okWithMedia, guard, getStorage, getRest,
+  getProject, getIssue, findIssueAnywhere, resolvePerson, personName, authorName, issueRefs, myAccount,
+}
 
 // ===== projects / people / metadata =====
 
@@ -377,12 +387,13 @@ server.tool(
       subIssues: subIssues.map((s) => s.identifier),
       comments: issue.comments ?? 0,
       attachments: issue.attachments ?? 0,
+      ...(await issueRelations(ctx, issue)),
       createdOn: issue.createdOn,
     }
     if (!opts.includeImages && !opts.includePdfs) return ok(summary)
 
     const atts = await client.findAll(attachment.class.Attachment, { attachedTo: issue._id })
-    const { blocks, reports } = await loadMedia(mediaSources(descMedia, atts, 'card'), opts)
+    const { blocks, reports } = await loadMedia(getStorage, mediaSources(descMedia, atts, 'card'), opts)
     return okWithMedia({ ...summary, ...reports }, blocks)
   })
 )
@@ -606,68 +617,6 @@ server.tool(
   })
 )
 
-server.tool(
-  'list_comments',
-  'List comments on an issue (markdown). Images in comments are returned as viewable images; PDFs as extracted text.',
-  {
-    project: z.string(),
-    identifier: z.string(),
-    limit: z.number().int().positive().max(100).default(30),
-    ...mediaOpts,
-  },
-  guard(async ({ project, identifier, limit, ...opts }) => {
-    const proj = await getProject(project)
-    const issue = await getIssue(proj, identifier)
-    const msgs = await client.findAll(
-      chunter.class.ChatMessage,
-      { attachedTo: issue._id },
-      { limit, sort: { createdOn: SortingOrder.Ascending } }
-    )
-    const out = []
-    const sources = { images: [], pdfs: [] }
-    for (const m of msgs) {
-      let text = m.message
-      let media = {}
-      try {
-        ;({ markdown: text, ...media } = parseMarkup(m.message))
-      } catch {
-        // legacy comments stored a collaborator blob ref instead of inline markup
-        try {
-          const markup = await client.fetchMarkup(chunter.class.ChatMessage, m._id, 'message', m.message, 'markup')
-          ;({ markdown: text, ...media } = parseMarkup(markup))
-        } catch { /* return raw as last resort */ }
-      }
-      let author = m.createdBy ?? null
-      if (m.createdBy != null) {
-        // createdBy is a social id — resolve via SocialIdentity → Person
-        const social = await client.findOne(contact.class.SocialIdentity, { _id: m.createdBy })
-        const person = social != null
-          ? await client.findOne(contact.class.Person, { _id: social.attachedTo })
-          : await client.findOne(contact.class.Person, { personUuid: m.createdBy })
-        if (person?.name != null) author = person.name
-      }
-      const createdOn = m.createdOn ? new Date(m.createdOn).toISOString() : null
-      const atts = (m.attachments ?? 0) > 0
-        ? await client.findAll(attachment.class.Attachment, { attachedTo: m._id })
-        : []
-      const who = `comment by ${author ?? 'unknown'} at ${createdOn ?? '?'}`
-      const found = mediaSources(media, atts, who, { commentId: m._id })
-      sources.images.push(...found.images)
-      sources.pdfs.push(...found.pdfs)
-      out.push({
-        author,
-        message: text,
-        attachments: atts.map((a) => ({ name: a.name, type: a.type, size: a.size })),
-        createdOn,
-        _id: m._id,
-      })
-    }
-    const { blocks, reports } = await loadMedia(sources, opts)
-    if (blocks.length === 0 && reports.images === undefined && reports.pdfs === undefined) return ok(out)
-    return okWithMedia({ comments: out, ...reports }, blocks)
-  })
-)
-
 // ===== attachments =====
 
 server.tool(
@@ -736,6 +685,15 @@ server.tool(
     return ok({ label, _id: id })
   })
 )
+
+// ===== modules =====
+
+registerCommentTools(server, ctx)
+registerTimeTools(server, ctx)
+registerTodoTools(server, ctx)
+registerRelationTools(server, ctx)
+registerNotificationTools(server, ctx)
+registerSearchTools(server, ctx)
 
 // ---------- start ----------
 

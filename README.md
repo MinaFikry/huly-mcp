@@ -14,11 +14,15 @@ This MCP server provides access to the following Huly functionalities.
 
 - **List Projects**: Retrieve all tracker projects and their identifiers.
 - **Search Issues**: Find issues in a project with rich filters — title, assignee, unassigned, status, priority, component, milestone, label, parent (sub-issues), modified-after, and due-before.
-- **Get Issue**: Fetch full detail of a single issue: markdown description, labels, parent/sub-issues, and comment & attachment counts. Images in the description or attached to the card are returned as viewable images; PDFs are returned as extracted text (scanned PDFs as page images).
+- **Get Issue**: Fetch full detail of a single issue: markdown description, labels, parent/sub-issues, blocked-by / blocks / related issues, and comment & attachment counts. Images in the description or attached to the card are returned as viewable images; PDFs are returned as extracted text (scanned PDFs as page images).
 - **List Persons**: Fetch workspace people, filtered by name.
 - **List Statuses**: List workflow statuses (Todo, In Progress, Done…).
 - **List Components / Milestones / Labels**: List a project's components, milestones, and available labels.
-- **List Comments / Attachments**: Read an issue's comments (markdown, with author names) and its attachments. Images and PDFs pasted into or attached to comments are returned the same way. Tune with `includeImages`, `maxImages`, `includePdfs`, `maxPdfs`, `maxPdfChars`.
+- **List Comments / Attachments**: Read an issue's comments (markdown, with author names) with their thread replies, and its attachments. Images and PDFs pasted into or attached to comments are returned the same way. Tune with `includeImages`, `maxImages`, `includePdfs`, `maxPdfs`, `maxPdfChars`.
+- **Full-text Search**: Search the whole workspace — issue titles/descriptions, comments, to-dos, documents — with hits grouped by issue.
+- **List Time Reports**: Timesheet filtered by project, issue, person, and date range, with totals per person and per issue.
+- **List To-dos**: Planner to-dos for you or a teammate, filtered by open/done, project, or issue.
+- **List Notifications**: Your inbox, newest first, with the related issue, who triggered it, what changed, and a preview of comment text.
 
 ### Write Actions
 
@@ -29,6 +33,10 @@ This MCP server provides access to the following Huly functionalities.
 - **Add Attachment**: Upload a local file as an attachment on an issue.
 - **Add / Remove Label**: Attach or remove a label (auto-creates the tag if it doesn't exist).
 - **Create Milestone**: Create a new milestone inside a project.
+- **Log Time**: Add a time report to an issue (defaults to you and today).
+- **Create / Complete To-do**: Add a Planner to-do (standalone or linked to an issue) and mark it done or reopen it.
+- **Add / Remove Relation**: Link issues as blocked-by, blocks, or related (works across projects).
+- **Mark Notifications Read**: Mark inbox notifications read (and optionally archive) by id, by issue, or all.
 
 ## Installation
 
