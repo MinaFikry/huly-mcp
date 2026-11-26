@@ -309,7 +309,7 @@ const guard = (fn) => async (args) => {
 
 // ---------- server ----------
 
-const server = new McpServer({ name: 'huly-mine', version: '2.0.0' })
+const server = new McpServer({ name: 'huly-mine', version: '2.0.4' })
 
 // shared helpers handed to the tool modules in ./tools
 const ctx = {
